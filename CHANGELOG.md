@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-beta.2
+
+— New profile Optimal: the firmware runs in Balanced and the CPU boost is turned off in Windows. In one game scene on ANV16S-41 the CPU went from about 79 to 64 °C with almost the same frame rate. Tasks that depend on one fast core get slower.
+
+— The mode key includes Optimal, unless you changed the cycle order. The Windows boost setting comes back when you pick another profile, stop the service or uninstall.
+
 ## 0.1.0-beta.1
 
 First public beta. Verified on Acer Nitro ANV16S-41, BIOS V1.12, Windows 11.

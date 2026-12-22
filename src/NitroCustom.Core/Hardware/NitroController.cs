@@ -67,7 +67,7 @@ public sealed class NitroController(IAcerWmi wmi, EcMode? ec = null)
         var raw = wmi.Get(AcerProtocol.GetMisc, AcerProtocol.MiscPlatformProfile);
         if (!AcerProtocol.TryDecodeMisc(raw, out var id))
             throw new AcerWmiException($"Profile query failed (0x{raw:X}).");
-        if (!Enum.IsDefined((ThermalProfile)id))
+        if (!((ThermalProfile)id).IsFirmware())
             throw new AcerWmiException($"Unknown profile id 0x{id:X2}.");
         return (ThermalProfile)id;
     }
@@ -105,12 +105,16 @@ public sealed class NitroController(IAcerWmi wmi, EcMode? ec = null)
     }
 
     /// <summary>The profile after the current one in <paramref name="order"/> (unsupported entries skipped).</summary>
-    public ThermalProfile NextProfile(IEnumerable<ThermalProfile> order)
+    public ThermalProfile NextProfile(IEnumerable<ThermalProfile> order) =>
+        NextProfile(order, GetSupportedProfiles(), GetProfile());
+
+    /// <summary>The profile after <paramref name="current"/> in <paramref name="order"/> (unsupported entries skipped).</summary>
+    public static ThermalProfile NextProfile(
+        IEnumerable<ThermalProfile> order, IReadOnlyList<ThermalProfile> supported, ThermalProfile current)
     {
-        var supported = GetSupportedProfiles();
         var cycle = order.Where(supported.Contains).Distinct().ToList();
         if (cycle.Count == 0) throw new AcerWmiException("No supported profiles in the cycle order.");
-        var index = cycle.IndexOf(GetProfile());
+        var index = cycle.IndexOf(current);
         return cycle[(index + 1) % cycle.Count];
     }
 
@@ -182,7 +186,20 @@ public sealed class NitroController(IAcerWmi wmi, EcMode? ec = null)
         lock (_lock) return wmi.SetBytes(AcerProtocol.SetKbBacklight, payload);
     }
 
-    // ---- fans (read-only for now) ----
+    // ---- fans ----
 
     public ulong GetFanBehaviorRaw() => wmi.Get(AcerProtocol.GetFanBehavior, AcerProtocol.FanBehaviorAllFans);
+
+    /// <summary>Experimental: select Auto or Max for both fans. No custom speed writes.</summary>
+    public void SetFansMaximum(bool maximum)
+    {
+        // Both fans are selected by 0x09. Auto = 1, Max = 2 in each fan's mode field.
+        var input = maximum ? 0x820009UL : 0x410009UL;
+        lock (_lock)
+        {
+            var status = wmi.Set(AcerProtocol.SetFanBehavior, input);
+            if (status != 0)
+                throw new AcerWmiException($"Fan behavior command failed (status 0x{status:X}).");
+        }
+    }
 }

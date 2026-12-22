@@ -2,7 +2,10 @@ using System.Globalization;
 
 namespace NitroCustom.Core.Hardware;
 
-/// <summary>Thermal profiles as encoded by the firmware (misc setting 0x0B).</summary>
+/// <summary>
+/// Thermal profiles as encoded by the firmware (misc setting 0x0B), plus <see cref="Optimal"/>, which exists
+/// only in NitroCustom and must never be sent to the firmware (see <see cref="ThermalProfiles"/>).
+/// </summary>
 public enum ThermalProfile : byte
 {
     Quiet = 0x00,
@@ -10,6 +13,20 @@ public enum ThermalProfile : byte
     Performance = 0x04,
     Turbo = 0x05,
     Eco = 0x06,
+
+    /// <summary>NitroCustom's own profile: firmware Balanced with the CPU boost turned off in Windows.</summary>
+    Optimal = 0x80,
+}
+
+public static class ThermalProfiles
+{
+    /// <summary>True for profiles the firmware knows.</summary>
+    public static bool IsFirmware(this ThermalProfile profile) =>
+        profile != ThermalProfile.Optimal && Enum.IsDefined(profile);
+
+    /// <summary>The firmware profile that has to be active for <paramref name="profile"/>.</summary>
+    public static ThermalProfile ToFirmware(this ThermalProfile profile) =>
+        profile == ThermalProfile.Optimal ? ThermalProfile.Balanced : profile;
 }
 
 /// <summary>Sensor ids for GetGamingSysInfo (cmd 0x01).</summary>
@@ -71,6 +88,7 @@ public static class AcerProtocol
     public const string GetMisc = "GetGamingMiscSetting";
     public const string SetMisc = "SetGamingMiscSetting";
     public const string GetFanBehavior = "GetGamingFanBehavior";
+    public const string SetFanBehavior = "SetGamingFanBehavior";
     public const string GetRgbKb = "GetGamingRgbKb";
     public const string SetRgbKb = "SetGamingRgbKb";
     public const string GetKbBacklight = "GetGamingKBBacklight";
@@ -125,7 +143,7 @@ public static class AcerProtocol
     {
         var list = new List<ThermalProfile>();
         foreach (var p in Enum.GetValues<ThermalProfile>())
-            if ((mask & (1 << (byte)p)) != 0) list.Add(p);
+            if (p.IsFirmware() && (mask & (1 << (byte)p)) != 0) list.Add(p);
         return list;
     }
 

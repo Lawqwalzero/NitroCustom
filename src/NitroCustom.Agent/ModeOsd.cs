@@ -238,7 +238,7 @@ internal sealed class ModeOsd : IDisposable
         Line(graphics, 0xE6FF5A1F, 1.4f, [new(right, bottom - 20), new(right, bottom - 8), new(right - 8, bottom), new(right - 28, bottom)]);
     }
 
-    // Filled versions of the Icons.xaml motifs: leaf, crescent, scales, lightning and flame.
+    // Filled versions of the Icons.xaml motifs: leaf, crescent, scales, hexagon with a bolt, lightning and flame.
     private static void DrawIcon(IntPtr g, ThermalProfile profile, uint color, float x, float y)
     {
         Check(OsdNative.GdipTranslateWorldTransform(g, x, y, 0));
@@ -266,6 +266,9 @@ internal sealed class ModeOsd : IDisposable
                 Check(OsdNative.GdipStartPathFigure(p));
                 Check(OsdNative.GdipAddPathArc(p, 15, 9.5f, 8, 8, 0, 180));
                 Check(OsdNative.GdipClosePathFigure(p));
+                break;
+            case ThermalProfile.Optimal:
+                Polygon(p, [new(12, 2), new(20.7f, 7), new(20.7f, 17), new(12, 22), new(3.3f, 17), new(3.3f, 7)]);
                 break;
             case ThermalProfile.Performance:
                 Polygon(p, [new(14.5f, 2), new(4.5f, 13.8f), new(11, 13.8f), new(9.5f, 22),
@@ -296,6 +299,9 @@ internal sealed class ModeOsd : IDisposable
                 uint hanger = Mix(color, 0xFFFFFFFF, 0.15f);
                 Line(g, hanger, 1.2f, [new(2, 13.5f), new(5, 8.5f), new(8, 13.5f)]);
                 Line(g, hanger, 1.2f, [new(16, 13.5f), new(19, 8.5f), new(22, 13.5f)]);
+                break;
+            case ThermalProfile.Optimal:
+                Line(g, 0xF0180B06, 1.9f, [new(13.6f, 6.2f), new(8.8f, 12.7f), new(15.2f, 11.4f), new(10.4f, 17.8f)]);
                 break;
             case ThermalProfile.Turbo:
                 using (var core = NewPath())

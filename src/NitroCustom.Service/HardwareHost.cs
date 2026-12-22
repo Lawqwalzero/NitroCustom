@@ -28,6 +28,7 @@ public sealed class HardwareHost(NitroService nitro, PowerEvents power, ILogger<
         finally
         {
             power.Changed -= OnPower;
+            nitro.ReleaseBoost(); // a stopped or removed service must not leave the CPU without boost
         }
     }
 

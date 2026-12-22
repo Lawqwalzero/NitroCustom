@@ -15,6 +15,7 @@ public sealed class ModelGuardServiceTests : IDisposable
     private sealed class CountingWmi : IAcerWmi
     {
         public int Writes;
+        public (string Method, ulong Input) LastWrite;
 
         public ulong Get(string method, uint input) => (method, input) switch
         {
@@ -23,7 +24,7 @@ public sealed class ModelGuardServiceTests : IDisposable
             _ => 0x1,
         };
 
-        public uint Set(string method, ulong input) { Writes++; return 0; }
+        public uint Set(string method, ulong input) { Writes++; LastWrite = (method, input); return 0; }
         public (byte[] Output, byte Return) GetBytes(string method, uint input) => (new byte[15], 0);
         public uint SetBytes(string method, byte[] input) { Writes++; return 0; }
     }
@@ -62,6 +63,7 @@ public sealed class ModelGuardServiceTests : IDisposable
         Assert.Throws<IpcException>(() => service.SetProfile(ThermalProfile.Turbo));
         Assert.Throws<IpcException>(() => service.CycleProfile());
         Assert.Throws<IpcException>(() => service.SetLighting(new KeyboardLighting()));
+        Assert.Throws<IpcException>(() => service.SetFansForProbe(true));
         Assert.Throws<IpcException>(() => service.SetModeKeyColor(ThermalProfile.Turbo, new Rgb(1, 2, 3)));
         service.ApplySaved("startup");
         service.ApplySaved("resume");
@@ -81,6 +83,8 @@ public sealed class ModelGuardServiceTests : IDisposable
         var service = NewService(Unverified, store);
 
         Assert.True(service.SetUnverifiedConsent(true).WritesAllowed);
+        Assert.Throws<IpcException>(() => service.SetFansForProbe(true));
+        Assert.Equal(0, _wmi.Writes);
         service.SetLighting(new KeyboardLighting());
         Assert.True(_device.Writes > 0);
         Assert.True(NewService(Unverified, NewStore()).WritesAllowed); // survives a service restart
@@ -101,5 +105,17 @@ public sealed class ModelGuardServiceTests : IDisposable
         Assert.True(service.SetUnverifiedConsent(false).WritesAllowed);
         service.SetLighting(new KeyboardLighting());
         Assert.True(_device.Writes > 0);
+    }
+
+    [Fact]
+    public void FanProbeSendsOnlyMaxAndAutoOnVerifiedModel()
+    {
+        var service = NewService(Verified, NewStore());
+
+        service.SetFansForProbe(true);
+        Assert.Equal((AcerProtocol.SetFanBehavior, 0x820009UL), _wmi.LastWrite);
+        service.SetFansForProbe(false);
+        Assert.Equal((AcerProtocol.SetFanBehavior, 0x410009UL), _wmi.LastWrite);
+        Assert.Equal(2, _wmi.Writes);
     }
 }

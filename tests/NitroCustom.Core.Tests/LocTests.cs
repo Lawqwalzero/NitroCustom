@@ -21,6 +21,7 @@ public class LocTests
     [InlineData(ThermalProfile.Eco, "Эко", "Eco")]
     [InlineData(ThermalProfile.Quiet, "Тихий", "Quiet")]
     [InlineData(ThermalProfile.Balanced, "Сбалансированный", "Balanced")]
+    [InlineData(ThermalProfile.Optimal, "Оптимальный", "Optimal")]
     [InlineData(ThermalProfile.Performance, "Производительность", "Performance")]
     [InlineData(ThermalProfile.Turbo, "Турбо", "Turbo")]
     public void ProfileNamesFollowNitroSenseInBothLanguages(ThermalProfile profile, string ru, string en)

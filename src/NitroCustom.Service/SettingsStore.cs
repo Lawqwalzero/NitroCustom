@@ -11,7 +11,10 @@ public sealed record ServiceSettings
 
     /// <summary>Order used by the mode button.</summary>
     public IReadOnlyList<ThermalProfile> CycleOrder { get; init; } =
-        [ThermalProfile.Quiet, ThermalProfile.Balanced, ThermalProfile.Performance, ThermalProfile.Turbo];
+        [ThermalProfile.Quiet, ThermalProfile.Balanced, ThermalProfile.Optimal, ThermalProfile.Performance, ThermalProfile.Turbo];
+
+    /// <summary>Windows CPU boost setting to put back when the Optimal profile ends; null = boost is not changed by us.</summary>
+    public CpuBoostState? SavedBoost { get; init; }
 
     /// <summary>Keyboard lighting; null = leave the firmware state as is until the user changes it.</summary>
     public KeyboardLighting? Lighting { get; init; }
@@ -27,9 +30,25 @@ public sealed record ServiceSettings
         [ThermalProfile.Eco] = "#00E060",
         [ThermalProfile.Quiet] = "#FFFFFF",
         [ThermalProfile.Balanced] = "#00A0FF",
+        [ThermalProfile.Optimal] = "#A040FF",
         [ThermalProfile.Performance] = "#FF7A00",
         [ThermalProfile.Turbo] = "#FF0000",
     };
+
+    private static readonly ThermalProfile[] CycleOrderBeforeOptimal =
+        [ThermalProfile.Quiet, ThermalProfile.Balanced, ThermalProfile.Performance, ThermalProfile.Turbo];
+
+    /// <summary>Adds the Optimal profile to settings written by a version that did not have it. A custom order is kept.</summary>
+    public ServiceSettings Upgraded()
+    {
+        if (ModeKeyColors.ContainsKey(ThermalProfile.Optimal)) return this;
+        return this with
+        {
+            CycleOrder = CycleOrder.SequenceEqual(CycleOrderBeforeOptimal) ? new ServiceSettings().CycleOrder : CycleOrder,
+            ModeKeyColors = new Dictionary<ThermalProfile, string>(ModeKeyColors)
+                { [ThermalProfile.Optimal] = DefaultModeKeyColors[ThermalProfile.Optimal] },
+        };
+    }
 }
 
 /// <summary>Settings in %ProgramData%\NitroCustom\settings.json (written by the service only).</summary>
@@ -70,7 +89,7 @@ public sealed class SettingsStore
         try
         {
             if (File.Exists(_path))
-                return JsonSerializer.Deserialize<ServiceSettings>(File.ReadAllText(_path), IpcProtocol.Json) ?? new();
+                return JsonSerializer.Deserialize<ServiceSettings>(File.ReadAllText(_path), IpcProtocol.Json)?.Upgraded() ?? new();
         }
         catch (Exception ex) when (ex is IOException or JsonException)
         {

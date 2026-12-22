@@ -21,7 +21,7 @@ NitroCustom is small on purpose. It switches thermal profiles, sets keyboard lig
 
 | Area | What you get |
 |---|---|
-| Thermal profiles | Eco, Quiet, Balanced, Performance, Turbo. The saved profile is applied at boot and after sleep |
+| Thermal profiles | Eco, Quiet, Balanced, Optimal (Balanced with the CPU boost off, for cooler gaming), Performance, Turbo. The saved profile is applied at boot and after sleep |
 | Sensors | CPU and GPU temperature, CPU and GPU fan speed, CPU load, memory |
 | Keyboard lighting | Static colour and effects (neon, wave, breathing, shifting, zoom, meteor, twinkling), brightness, speed, direction, mode-key colour per profile |
 | Nitro key and mode key | The lightning key opens the window, the mode key cycles profiles |

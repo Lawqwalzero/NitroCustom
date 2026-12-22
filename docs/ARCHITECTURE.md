@@ -19,13 +19,23 @@ Why a service: the Acer WMI methods need administrator rights. The service avoid
 
 | Path | What it is |
 |---|---|
-| WMI `root\WMI:AcerGamingFunction` | Profiles, sensors, fan state. Wrapped by `AcerWmi` behind `IAcerWmi`, command names and codes in `AcerProtocol` |
+| WMI `root\WMI:AcerGamingFunction` | Profiles, sensors, fan state, and experimental Auto/Max fan selection. Wrapped by `AcerWmi` behind `IAcerWmi`, command names and codes in `AcerProtocol` |
 | EC over HID | The thermal mode is switched through the embedded controller the way Acer's own agent does. `EcHid` and `EcMode`. `NitroController` prefers it when the firmware reports 4 or 5 modes |
 | Keyboard lighting over HID | The ENE controller `ACPI\ENEK5130`, report `A4`. `LightingHid`, `LightingProtocol`, `LightingController`, reconnecting wrapper `ReconnectingLightingDevice` |
 | Firmware hotkey events | `HotkeyEventWatcher` (touchpad key) |
 | Windows power mode | `WindowsPowerMode` follows the profile |
 
 Everything that touches hardware sits behind an interface (`IAcerWmi`, `ILightingDevice`) so tests use fakes. Never call hardware code from a test.
+
+The experimental Auto/Max fan probe uses `NitroService.SetFansForProbe` with the verified-model guard. Its use is confined to the standalone diagnostic host.
+
+## The Optimal profile
+
+`ThermalProfile.Optimal` exists only in NitroCustom. `NitroService` sends `Balanced` to the firmware and turns off "processor performance boost mode" in the active Windows power scheme, on mains and on battery. `ThermalProfiles.ToFirmware` maps the profile, and the firmware layer rejects it.
+
+The user's boost value is stored in `settings.json` (`savedBoost`) before it is changed. `ReleaseBoost` puts it back when another profile becomes active, the service stops, or consent for an unverified model is withdrawn. After a crash the stored value is still there, so the next start does not mistake "off" for the user's choice.
+
+All Windows power settings go through `IWindowsPower`. Tests use a fake: never let a test change the real ones. Limiting the maximum processor state or frequency is not a substitute, Windows ignored both while a game was in the foreground.
 
 ## IPC (Core, `Ipc/`)
 
@@ -59,7 +69,7 @@ Rules when changing code:
 |---|---|
 | Code | `Loc.T("русский текст", "English text")` |
 | XAML | `{local:Tr 'русский текст', 'English text'}` (`TrExtension`) |
-| Profile names | `ProfileNames.Title`, as Acer NitroSense names them: Eco, Quiet, Balanced, Performance, Turbo |
+| Profile names | `ProfileNames.Title`, as Acer NitroSense names them: Eco, Quiet, Balanced, Performance, Turbo. Optimal is our own |
 | Installer | `[CustomMessages]` in `installer/NitroCustom.iss`, English first |
 
 Add a new language by extending `Loc.T` into a lookup, not by copying strings around.

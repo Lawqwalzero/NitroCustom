@@ -19,16 +19,41 @@ public sealed class EventHub
 
 /// <summary>Use cases shared by the pipe API, hotkeys and startup restore.</summary>
 public sealed class NitroService(
-    NitroController hw, LightingController light, SettingsStore store, EventHub hub, ModelInfo model, ILogger<NitroService> log)
+    NitroController hw, LightingController light, SettingsStore store, EventHub hub, ModelInfo model, ILogger<NitroService> log,
+    IWindowsPower? power = null)
 {
     private const byte ModeKeyBrightness = 80;
     private ThermalProfile? _lastKnownProfile;
 
+    /// <summary>Profile switches and polls must not interleave: Optimal is a firmware profile plus a Windows setting.</summary>
+    private readonly Lock _profileLock = new();
+
+    /// <summary>Optimal is on: the firmware reports Balanced and the CPU boost is off.</summary>
+    private bool _optimal;
+
     public StateDto GetState()
     {
-        var profile = hw.GetProfile();
-        if (_lastKnownProfile != profile) OnProfileChanged(profile, "state");
-        return new StateDto(profile, hw.GetSupportedProfiles(), store.Current.CycleOrder, GetSensors(), GetLighting(), GetModel());
+        ThermalProfile profile;
+        lock (_profileLock)
+        {
+            profile = CurrentProfile();
+            if (_lastKnownProfile != profile) OnProfileChanged(profile, "state");
+        }
+        return new StateDto(profile, SupportedProfiles(), store.Current.CycleOrder, GetSensors(), GetLighting(), GetModel());
+    }
+
+    private ThermalProfile CurrentProfile()
+    {
+        var firmware = hw.GetProfile();
+        return _optimal && firmware == ThermalProfile.Optimal.ToFirmware() ? ThermalProfile.Optimal : firmware;
+    }
+
+    private IReadOnlyList<ThermalProfile> SupportedProfiles()
+    {
+        var firmware = hw.GetSupportedProfiles();
+        return power is not null && firmware.Contains(ThermalProfile.Optimal.ToFirmware())
+            ? [.. firmware, ThermalProfile.Optimal]
+            : firmware;
     }
 
     /// <summary>Verified models always write; any other model only after the user agreed.</summary>
@@ -42,6 +67,7 @@ public sealed class NitroService(
         if (model.Status == ModelStatus.Unverified)
         {
             store.Update(s => s with { AllowUnverifiedModel = allow });
+            if (!allow) ReleaseBoost();
             log.LogWarning("Writes to the firmware of unverified model {Model} {State} by the user", model.Display, allow ? "enabled" : "disabled");
         }
         return GetModel();
@@ -56,6 +82,15 @@ public sealed class NitroService(
     public IReadOnlyList<SensorDto> GetSensors() =>
         hw.ReadSensors().Select(r => new SensorDto(r.Sensor, r.Value)).ToList();
 
+    /// <summary>Used by the standalone fan experiment, never by the normal pipe API.</summary>
+    public void SetFansForProbe(bool maximum)
+    {
+        RequireWrites();
+        if (model.Status != ModelStatus.Verified)
+            throw new IpcException("Fan diagnostics require a verified laptop model.");
+        hw.SetFansMaximum(maximum);
+    }
+
     public LightingDto GetLighting()
     {
         var s = store.Current;
@@ -65,20 +100,26 @@ public sealed class NitroService(
     public ThermalProfile SetProfile(ThermalProfile profile)
     {
         RequireWrites();
-        SwitchProfile(profile);
-        store.Update(s => s with { Profile = profile });
-        OnProfileChanged(profile, "user");
+        lock (_profileLock)
+        {
+            SwitchProfile(profile);
+            store.Update(s => s with { Profile = profile });
+            OnProfileChanged(profile, "user");
+        }
         return profile;
     }
 
     public ThermalProfile CycleProfile()
     {
         RequireWrites();
-        var next = hw.NextProfile(store.Current.CycleOrder);
-        SwitchProfile(next);
-        store.Update(s => s with { Profile = next });
-        OnProfileChanged(next, "cycle");
-        return next;
+        lock (_profileLock)
+        {
+            var next = NitroController.NextProfile(store.Current.CycleOrder, SupportedProfiles(), CurrentProfile());
+            SwitchProfile(next);
+            store.Update(s => s with { Profile = next });
+            OnProfileChanged(next, "cycle");
+            return next;
+        }
     }
 
     public LightingDto SetLighting(KeyboardLighting lighting)
@@ -113,13 +154,17 @@ public sealed class NitroService(
         }
         try
         {
-            var current = hw.GetProfile();
-            if (s.Profile is { } profile && current != profile)
+            ThermalProfile current;
+            lock (_profileLock)
             {
-                SwitchProfile(profile);
-                current = profile;
+                current = CurrentProfile();
+                if (s.Profile is { } profile && current != profile)
+                {
+                    SwitchProfile(profile);
+                    current = profile;
+                }
+                OnProfileChanged(current, reason);
             }
-            OnProfileChanged(current, reason);
             log.LogInformation("Profile {Profile} applied via {Channel} ({Reason})", current, hw.UsesEc ? "EC HID" : "WMI", reason);
         }
         catch (Exception ex)
@@ -141,15 +186,18 @@ public sealed class NitroService(
     /// <summary>Detects profile changes made outside NitroCustom and tells clients about them.</summary>
     public void PollProfile()
     {
-        var now = hw.GetProfile();
-        if (_lastKnownProfile == now)
+        lock (_profileLock)
         {
-            // The firmware sometimes puts its own mode-key colour back after our retries; keep ours on the key.
-            if (!SwitchInProgress) WriteModeKey(now);
-            return;
+            var now = CurrentProfile();
+            if (_lastKnownProfile == now)
+            {
+                // The firmware sometimes puts its own mode-key colour back after our retries; keep ours on the key.
+                if (!SwitchInProgress) WriteModeKey(now);
+                return;
+            }
+            if (_lastKnownProfile is { } last) log.LogInformation("Profile changed outside NitroCustom: {Old} -> {New}", last, now);
+            OnProfileChanged(now, "external");
         }
-        if (_lastKnownProfile is { } last) log.LogInformation("Profile changed outside NitroCustom: {Old} -> {New}", last, now);
-        OnProfileChanged(now, "external");
     }
 
     public void PublishTouchpad(bool enabled) => hub.Publish(IpcEvents.Touchpad, new TouchpadDto(enabled));
@@ -165,6 +213,7 @@ public sealed class NitroService(
     {
         _lastKnownProfile = profile;
         log.LogInformation("Profile {Profile} ({Reason})", profile, reason);
+        if (profile != ThermalProfile.Optimal) ReleaseBoost();
         if (WritesAllowed)
         {
             ApplyPowerMode(profile);
@@ -175,11 +224,12 @@ public sealed class NitroService(
 
     private void ApplyPowerMode(ThermalProfile profile)
     {
+        if (power is null) return;
         var target = WindowsPowerMode.For(profile);
         try
         {
-            if (WindowsPowerMode.Get() == target) return;
-            var error = WindowsPowerMode.Set(target);
+            if (power.GetMode() == target) return;
+            var error = power.SetMode(target);
             if (error != 0) log.LogWarning("Windows power mode for {Profile} not set (error {Error})", profile, error);
             else log.LogInformation("Windows power mode {Mode} for {Profile}", target, profile);
         }
@@ -192,8 +242,56 @@ public sealed class NitroService(
     /// </summary>
     private void SwitchProfile(ThermalProfile profile)
     {
+        if (profile == ThermalProfile.Optimal && power is null)
+            throw new IpcException("The Optimal profile is not available.");
         _switchedAt = Environment.TickCount64;
-        hw.SetProfile(profile);
+        hw.SetProfile(profile.ToFirmware());
+        if (profile != ThermalProfile.Optimal)
+        {
+            _optimal = false; // the boost comes back in OnProfileChanged
+            return;
+        }
+        try
+        {
+            DisableBoost(power!);
+            _optimal = true;
+        }
+        catch (Exception ex)
+        {
+            ReleaseBoost();
+            throw new IpcException("Could not turn off the CPU boost, the laptop stays in Balanced: " + ex.Message);
+        }
+    }
+
+    /// <summary>Turns the CPU boost off. The user's value is saved first, so it survives a crash or a reboot.</summary>
+    private void DisableBoost(IWindowsPower windows)
+    {
+        var current = windows.ReadBoost();
+        var saved = store.Current.SavedBoost;
+        if (saved?.Scheme != current.Scheme)
+        {
+            if (saved is not null) windows.WriteBoost(saved); // the user moved to another power scheme
+            store.Update(s => s with { SavedBoost = current });
+        }
+        windows.WriteBoost(current.Off());
+        log.LogInformation("CPU boost off in power scheme {Scheme}", current.Scheme);
+    }
+
+    /// <summary>Leaves Optimal: puts the user's CPU boost setting back if we changed it. Never throws.</summary>
+    public void ReleaseBoost()
+    {
+        lock (_profileLock)
+        {
+            _optimal = false;
+            if (power is null || store.Current.SavedBoost is not { } saved) return;
+            try
+            {
+                power.WriteBoost(saved);
+                store.Update(s => s with { SavedBoost = null });
+                log.LogInformation("CPU boost restored in power scheme {Scheme}", saved.Scheme);
+            }
+            catch (Exception ex) { log.LogWarning(ex, "Could not restore the CPU boost"); }
+        }
     }
 
     /// <summary>

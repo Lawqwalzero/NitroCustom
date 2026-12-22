@@ -15,7 +15,7 @@ public static class WindowsPowerMode
     public static Guid For(ThermalProfile profile) => profile switch
     {
         ThermalProfile.Eco or ThermalProfile.Quiet => BestEfficiency,
-        ThermalProfile.Balanced => Balanced,
+        ThermalProfile.Balanced or ThermalProfile.Optimal => Balanced,
         _ => BestPerformance,
     };
 

@@ -5,15 +5,16 @@ namespace NitroCustom.App;
 /// <summary>UI names (Russian or English by Windows display language) and display order.</summary>
 public static class Texts
 {
-    /// <summary>Profiles from coolest to hottest.</summary>
+    /// <summary>Display order: Optimal sits next to Balanced, which it is based on.</summary>
     public static readonly ThermalProfile[] ProfileOrder =
-        [ThermalProfile.Eco, ThermalProfile.Quiet, ThermalProfile.Balanced, ThermalProfile.Performance, ThermalProfile.Turbo];
+        [ThermalProfile.Eco, ThermalProfile.Quiet, ThermalProfile.Balanced, ThermalProfile.Optimal, ThermalProfile.Performance, ThermalProfile.Turbo];
 
     public static string Title(ThermalProfile p) => Core.ProfileNames.Title(p);
 
     public static string Long(ThermalProfile p) => p switch
     {
         ThermalProfile.Eco => Core.Loc.T("Эко: минимум шума и потребления", "Eco: lowest noise and power use"),
+        ThermalProfile.Optimal => Core.Loc.T("Оптимальный: игры без перегрева, буст процессора выключен", "Optimal: cooler gaming, CPU boost off"),
         ThermalProfile.Turbo => Core.Loc.T("Турбо: максимум мощности, вентиляторы громче", "Turbo: maximum power, louder fans"),
         _ => Title(p),
     };
@@ -44,6 +45,7 @@ public static class Texts
         ThermalProfile.Eco => "IconEco",
         ThermalProfile.Quiet => "IconQuiet",
         ThermalProfile.Balanced => "IconBalanced",
+        ThermalProfile.Optimal => "IconOptimal",
         ThermalProfile.Performance => "IconPerformance",
         _ => "IconTurbo",
     };

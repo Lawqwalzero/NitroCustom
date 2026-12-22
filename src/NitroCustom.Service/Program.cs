@@ -21,6 +21,7 @@ builder.Services.AddSingleton(sp => new NitroController(
     sp.GetRequiredService<IAcerWmi>(), new EcMode(new ReconnectingLightingDevice(EcHid.Open))));
 builder.Services.AddSingleton(_ => new ReconnectingLightingDevice());
 builder.Services.AddSingleton(sp => new LightingController(sp.GetRequiredService<ReconnectingLightingDevice>()));
+builder.Services.AddSingleton<IWindowsPower, WindowsPower>();
 builder.Services.AddSingleton<NitroService>();
 builder.Services.AddHostedService<HardwareHost>();
 builder.Services.AddHostedService<PipeServer>();

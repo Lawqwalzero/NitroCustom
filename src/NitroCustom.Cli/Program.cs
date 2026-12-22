@@ -35,6 +35,7 @@ Thermal mode over the EC HID channel (no admin, no service; the way Acer's agent
 
 Through the NitroCustom service (no admin needed):
   svc state | svc profile <name> | svc cycle | svc listen [seconds]
+                                 svc profile also takes Optimal (Balanced with the CPU boost off)
   svc light <effect> [#RRGGBB] [bright]   saved by the service, restored after reboot/sleep
   svc modekey <profile> <#RRGGBB>         mode-key colour for a profile
 
@@ -322,7 +323,7 @@ static string Short(Sensor s) => s switch
 static ThermalProfile ParseProfile(string name) =>
     Enum.TryParse<ThermalProfile>(name, ignoreCase: true, out var p) && Enum.IsDefined(p)
         ? p
-        : throw new ArgumentException($"Unknown profile '{name}'. Use Quiet, Balanced, Performance, Turbo or Eco.");
+        : throw new ArgumentException($"Unknown profile '{name}'. Use Quiet, Balanced, Performance, Turbo or Eco (and Optimal through the service).");
 
 static KeyboardZone ParseZones(string text)
 {
