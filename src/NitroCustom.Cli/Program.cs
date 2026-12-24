@@ -1,4 +1,5 @@
 using System.Globalization;
+using NitroCustom.Core;
 using NitroCustom.Core.Hardware;
 using NitroCustom.Core.Ipc;
 
@@ -35,7 +36,7 @@ Thermal mode over the EC HID channel (no admin, no service; the way Acer's agent
 
 Through the NitroCustom service (no admin needed):
   svc state | svc profile <name> | svc cycle | svc listen [seconds]
-                                 svc profile also takes Optimal (Balanced with the CPU boost off)
+                                 svc profile also takes Adaptive (Balanced, CPU boost only when needed)
   svc light <effect> [#RRGGBB] [bright]   saved by the service, restored after reboot/sleep
   svc modekey <profile> <#RRGGBB>         mode-key colour for a profile
 
@@ -246,10 +247,10 @@ static async Task<int> Svc(string[] args)
             return 0;
         case ["profile", var name]:
             var r = await client.RequestAsync<ProfileDto>(IpcCommands.SetProfile, new SetProfileArgs(ParseProfile(name)));
-            Console.WriteLine($"Profile: {r?.Profile}");
+            Console.WriteLine($"Profile: {(r is null ? "" : Name(r.Profile))}");
             return 0;
         case ["cycle"]:
-            Console.WriteLine($"Profile: {(await client.RequestAsync<ProfileDto>(IpcCommands.CycleProfile))?.Profile}");
+            Console.WriteLine($"Profile: {(await client.RequestAsync<ProfileDto>(IpcCommands.CycleProfile) is { } now ? Name(now.Profile) : "")}");
             return 0;
         case ["light", var effectName, ..]:
             var effect = Enum.Parse<LightingEffect>(effectName, true);
@@ -297,7 +298,7 @@ static void PrintZones(NitroController hw)
 static void PrintState(StateDto? s)
 {
     if (s is null) { Console.WriteLine("(no data)"); return; }
-    Console.WriteLine($"Profile: {s.Profile}   supported: {string.Join(", ", s.SupportedProfiles)}   cycle: {string.Join(" > ", s.CycleOrder)}");
+    Console.WriteLine($"Profile: {Name(s.Profile)}   supported: {string.Join(", ", s.SupportedProfiles.Select(Name))}   cycle: {string.Join(" > ", s.CycleOrder.Select(Name))}");
     foreach (var x in s.Sensors) Console.WriteLine($"  {x.Sensor,-20} {x.Value?.ToString() ?? "n/a"}");
     PrintLighting(s.Lighting);
 }
@@ -307,7 +308,7 @@ static void PrintLighting(LightingDto? l)
     if (l is null) return;
     var k = l.Keyboard;
     Console.WriteLine($"Keyboard: {(k.Enabled ? "on" : "off")} {k.Effect} {k.Color} bright {k.Brightness} speed {k.Speed} {k.Direction}  zones {string.Join(",", k.ZoneColors)}");
-    Console.WriteLine("Mode key: " + string.Join("  ", l.ModeKeyColors.Select(kv => $"{kv.Key}={kv.Value}")));
+    Console.WriteLine("Mode key: " + string.Join("  ", l.ModeKeyColors.Select(kv => $"{Name(kv.Key)}={kv.Value}")));
 }
 
 static string Short(Sensor s) => s switch
@@ -320,10 +321,12 @@ static string Short(Sensor s) => s switch
     _ => s.ToString(),
 };
 
+static string Name(ThermalProfile p) => ProfileNames.Title(p, false);
+
 static ThermalProfile ParseProfile(string name) =>
-    Enum.TryParse<ThermalProfile>(name, ignoreCase: true, out var p) && Enum.IsDefined(p)
+    ProfileNames.TryParse(name, out var p)
         ? p
-        : throw new ArgumentException($"Unknown profile '{name}'. Use Quiet, Balanced, Performance, Turbo or Eco (and Optimal through the service).");
+        : throw new ArgumentException($"Unknown profile '{name}'. Use Quiet, Balanced, Performance, Turbo or Eco (and Adaptive through the service).");
 
 static KeyboardZone ParseZones(string text)
 {

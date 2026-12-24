@@ -18,10 +18,17 @@ public sealed class HardwareHost(NitroService nitro, PowerEvents power, ILogger<
         try
         {
             using var timer = new PeriodicTimer(PollInterval);
+            var boostWarned = false;
             while (await timer.WaitForNextTickAsync(stoppingToken))
             {
                 try { nitro.PollProfile(); }
                 catch (Exception ex) { log.LogDebug(ex, "Profile poll failed"); }
+                try { nitro.PollBoost(); }
+                catch (Exception ex)
+                {
+                    log.Log(boostWarned ? LogLevel.Debug : LogLevel.Warning, ex, "Boost poll failed");
+                    boostWarned = true;
+                }
             }
         }
         catch (OperationCanceledException) { }

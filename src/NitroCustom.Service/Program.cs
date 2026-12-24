@@ -22,6 +22,7 @@ builder.Services.AddSingleton(sp => new NitroController(
 builder.Services.AddSingleton(_ => new ReconnectingLightingDevice());
 builder.Services.AddSingleton(sp => new LightingController(sp.GetRequiredService<ReconnectingLightingDevice>()));
 builder.Services.AddSingleton<IWindowsPower, WindowsPower>();
+builder.Services.AddSingleton<ISystemLoad, SystemLoad>();
 builder.Services.AddSingleton<NitroService>();
 builder.Services.AddHostedService<HardwareHost>();
 builder.Services.AddHostedService<PipeServer>();

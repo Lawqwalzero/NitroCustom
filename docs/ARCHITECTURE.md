@@ -29,11 +29,23 @@ Everything that touches hardware sits behind an interface (`IAcerWmi`, `ILightin
 
 The experimental Auto/Max fan probe uses `NitroService.SetFansForProbe` with the verified-model guard. Its use is confined to the standalone diagnostic host.
 
-## The Optimal profile
+## The Adaptive profile
 
-`ThermalProfile.Optimal` exists only in NitroCustom. `NitroService` sends `Balanced` to the firmware and turns off "processor performance boost mode" in the active Windows power scheme, on mains and on battery. `ThermalProfiles.ToFirmware` maps the profile, and the firmware layer rejects it.
+The Adaptive profile exists only in NitroCustom. In the code, IPC and `settings.json` it is `ThermalProfile.Optimal`, its name in 0.1.0-beta.2. `NitroService` sends `Balanced` to the firmware and takes over "processor performance boost mode" in the active Windows power scheme: off on battery, and on mains off until the load needs it. `ThermalProfiles.ToFirmware` maps the profile, and the firmware layer rejects it.
 
 The user's boost value is stored in `settings.json` (`savedBoost`) before it is changed. `ReleaseBoost` puts it back when another profile becomes active, the service stops, or consent for an unverified model is withdrawn. After a crash the stored value is still there, so the next start does not mistake "off" for the user's choice.
+
+`HardwareHost` calls `NitroService.PollBoost` every 5 s. In Adaptive on mains it takes one `LoadSample` from `ISystemLoad` (Windows counters: the busiest 3D engine, and the busiest thread of the program that uses it most) and hands it to `AutoBoost`, which holds all thresholds:
+
+| Load | Boost |
+|---|---|
+| GPU 80% or more | Off, the graphics card is the limit |
+| GPU 25 to 70%, thread 85% or more | On, the CPU is the limit |
+| GPU 25 to 70%, thread under 60% | Off, a light game or a frame limit |
+| GPU under 25% | On, desktop work |
+| Anything else | Unchanged |
+
+A change needs 3 readings (6 for desktop work). If a game needs boost again within 3 minutes of losing it, boost stays on for 15 minutes. This keeps a game that alternates between limits from switching all the time.
 
 All Windows power settings go through `IWindowsPower`. Tests use a fake: never let a test change the real ones. Limiting the maximum processor state or frequency is not a substitute, Windows ignored both while a game was in the foreground.
 
@@ -69,7 +81,7 @@ Rules when changing code:
 |---|---|
 | Code | `Loc.T("русский текст", "English text")` |
 | XAML | `{local:Tr 'русский текст', 'English text'}` (`TrExtension`) |
-| Profile names | `ProfileNames.Title`, as Acer NitroSense names them: Eco, Quiet, Balanced, Performance, Turbo. Optimal is our own |
+| Profile names | `ProfileNames.Title`, as Acer NitroSense names them: Eco, Quiet, Balanced, Performance, Turbo. Adaptive is our own |
 | Installer | `[CustomMessages]` in `installer/NitroCustom.iss`, English first |
 
 Add a new language by extending `Loc.T` into a lookup, not by copying strings around.

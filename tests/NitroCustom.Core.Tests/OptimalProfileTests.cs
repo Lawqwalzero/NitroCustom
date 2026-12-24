@@ -6,7 +6,7 @@ using Xunit;
 
 namespace NitroCustom.Core.Tests;
 
-/// <summary>Optimal = firmware Balanced + CPU boost off. The user's boost setting must always come back.</summary>
+/// <summary>Optimal = firmware Balanced + CPU boost only when the load needs it. The user's boost setting must always come back.</summary>
 public sealed class OptimalProfileTests : IDisposable
 {
     private static readonly ModelInfo Verified = new("Acer", "Nitro ANV16S-41", "V1.12");
@@ -63,9 +63,27 @@ public sealed class OptimalProfileTests : IDisposable
         }
     }
 
+    private sealed class FakeLoad : ISystemLoad
+    {
+        public LoadSample Next = new(90, 50);
+        public int Reads;
+
+        public bool OnMains { get; set; } = true;
+        public LoadSample? Read() { Reads++; return Next; }
+    }
+
+    private static readonly LoadSample CpuLimited = new(60, 95);
+
+    private void Poll(NitroService service, LoadSample load)
+    {
+        _load.Next = load;
+        for (var i = 0; i < 10; i++) service.PollBoost();
+    }
+
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "nitrocustom-test-" + Guid.NewGuid().ToString("N"));
     private readonly FakeWmi _wmi = new();
     private readonly FakePower _power = new();
+    private readonly FakeLoad _load = new();
 
     public void Dispose()
     {
@@ -76,7 +94,7 @@ public sealed class OptimalProfileTests : IDisposable
 
     private NitroService NewService(SettingsStore store, ModelInfo? model = null) =>
         new(new NitroController(_wmi), new LightingController(new FakeDevice()), store, new EventHub(), model ?? Verified,
-            NullLogger<NitroService>.Instance, _power);
+            NullLogger<NitroService>.Instance, _power, _load);
 
     [Fact]
     public void SendsBalancedToTheFirmwareAndTurnsTheBoostOff()
@@ -172,6 +190,65 @@ public sealed class OptimalProfileTests : IDisposable
         Assert.Equal(User, _power.ReadBoost());
         Assert.Null(store.Current.SavedBoost);
         Assert.Null(store.Current.Profile);
+    }
+
+    [Fact]
+    public void BoostFollowsTheLoadOnMainsOnly()
+    {
+        var store = NewStore();
+        var service = NewService(store);
+        service.SetProfile(ThermalProfile.Optimal);
+
+        Poll(service, new(90, 50));
+        Assert.Equal(User.Off(), _power.ReadBoost());
+
+        Poll(service, CpuLimited);
+        Assert.Equal(User with { Dc = 0 }, _power.ReadBoost());
+        Assert.Equal(User, store.Current.SavedBoost);
+        Assert.Equal(ThermalProfile.Optimal, service.GetState().Profile);
+
+        _load.OnMains = false;
+        var reads = _load.Reads;
+        Poll(service, CpuLimited);
+        Assert.Equal(User.Off(), _power.ReadBoost());
+        Assert.Equal(reads, _load.Reads);
+    }
+
+    [Fact]
+    public void BoostTurnedOnByLoadStillComesBackAsTheUserSetIt()
+    {
+        var store = NewStore();
+        var service = NewService(store);
+        service.SetProfile(ThermalProfile.Optimal);
+        Poll(service, CpuLimited);
+
+        // Killed here: the next start must not mistake our value for the user's.
+        store = NewStore();
+        service = NewService(store);
+        service.ApplySaved("startup");
+        Assert.Equal(User.Off(), _power.ReadBoost());
+        Assert.Equal(User, store.Current.SavedBoost);
+
+        Poll(service, CpuLimited);
+        service.SetProfile(ThermalProfile.Performance);
+        Assert.Equal(User, _power.ReadBoost());
+    }
+
+    [Fact]
+    public void LoadIsIgnoredOutsideOptimalAndWithoutConsent()
+    {
+        var service = NewService(NewStore());
+        service.SetProfile(ThermalProfile.Balanced);
+        Poll(service, CpuLimited);
+
+        var store = NewStore();
+        store.Update(s => s with { Profile = ThermalProfile.Optimal });
+        service = NewService(store, Unverified);
+        service.ApplySaved("startup");
+        Poll(service, CpuLimited);
+
+        Assert.Equal(0, _load.Reads);
+        Assert.Equal(0, _power.Writes);
     }
 
     [Fact]

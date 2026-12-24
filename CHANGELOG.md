@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-beta.3
+
+— Optimal is now called Adaptive, and it decides when the CPU boost is worth its heat. Boost stays off while the graphics card is the limit and on battery. On mains it turns on when a game is held back by one busy CPU thread, and for desktop work. The load must be steady for 15 to 30 seconds, so switches are rare.
+
+— Your settings are kept. `nitroctl svc profile` takes both names.
+
+— Checked on ANV16S-41 at the desktop and with a graphics stress test. Not yet tried in a game that the CPU holds back.
+
 ## 0.1.0-beta.2
 
 — New profile Optimal: the firmware runs in Balanced and the CPU boost is turned off in Windows. In one game scene on ANV16S-41 the CPU went from about 79 to 64 °C with almost the same frame rate. Tasks that depend on one fast core get slower.

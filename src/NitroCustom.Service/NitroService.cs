@@ -20,7 +20,7 @@ public sealed class EventHub
 /// <summary>Use cases shared by the pipe API, hotkeys and startup restore.</summary>
 public sealed class NitroService(
     NitroController hw, LightingController light, SettingsStore store, EventHub hub, ModelInfo model, ILogger<NitroService> log,
-    IWindowsPower? power = null)
+    IWindowsPower? power = null, ISystemLoad? load = null)
 {
     private const byte ModeKeyBrightness = 80;
     private ThermalProfile? _lastKnownProfile;
@@ -28,8 +28,9 @@ public sealed class NitroService(
     /// <summary>Profile switches and polls must not interleave: Optimal is a firmware profile plus a Windows setting.</summary>
     private readonly Lock _profileLock = new();
 
-    /// <summary>Optimal is on: the firmware reports Balanced and the CPU boost is off.</summary>
+    /// <summary>Optimal is on: the firmware reports Balanced and the CPU boost is ours, off unless <see cref="_autoBoost"/> allows it.</summary>
     private bool _optimal;
+    private AutoBoost _autoBoost = new();
 
     public StateDto GetState()
     {
@@ -243,7 +244,7 @@ public sealed class NitroService(
     private void SwitchProfile(ThermalProfile profile)
     {
         if (profile == ThermalProfile.Optimal && power is null)
-            throw new IpcException("The Optimal profile is not available.");
+            throw new IpcException("The Adaptive profile is not available.");
         _switchedAt = Environment.TickCount64;
         hw.SetProfile(profile.ToFirmware());
         if (profile != ThermalProfile.Optimal)
@@ -254,6 +255,7 @@ public sealed class NitroService(
         try
         {
             DisableBoost(power!);
+            _autoBoost = new AutoBoost();
             _optimal = true;
         }
         catch (Exception ex)
@@ -275,6 +277,32 @@ public sealed class NitroService(
         }
         windows.WriteBoost(current.Off());
         log.LogInformation("CPU boost off in power scheme {Scheme}", current.Scheme);
+    }
+
+    /// <summary>In Optimal: turns the CPU boost on or off by load, on mains only. Called every few seconds.</summary>
+    public void PollBoost()
+    {
+        lock (_profileLock)
+        {
+            if (!_optimal || !WritesAllowed || power is null || load is null || store.Current.SavedBoost is not { } saved) return;
+            if (!load.OnMains)
+            {
+                // The scheme keeps boost off on battery by itself. No readings here either: they would only cost charge.
+                if (!_autoBoost.On) return;
+                power.WriteBoost(saved.Off());
+                _autoBoost = new AutoBoost();
+                return;
+            }
+            if (load.Read() is not { } now || !_autoBoost.Update(now, TimeSpan.FromMilliseconds(Environment.TickCount64))) return;
+            try { power.WriteBoost(_autoBoost.On ? saved with { Dc = 0 } : saved.Off()); }
+            catch
+            {
+                _autoBoost = new AutoBoost(); // decide again instead of trusting a write that did not happen
+                throw;
+            }
+            log.LogInformation("CPU boost {State} in Adaptive (GPU {Gpu:F0}%, busiest thread {Thread:F0}%)",
+                _autoBoost.On ? "on" : "off", now.Gpu, now.Thread);
+        }
     }
 
     /// <summary>Leaves Optimal: puts the user's CPU boost setting back if we changed it. Never throws.</summary>

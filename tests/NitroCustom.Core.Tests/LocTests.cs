@@ -21,11 +21,14 @@ public class LocTests
     [InlineData(ThermalProfile.Eco, "Эко", "Eco")]
     [InlineData(ThermalProfile.Quiet, "Тихий", "Quiet")]
     [InlineData(ThermalProfile.Balanced, "Сбалансированный", "Balanced")]
-    [InlineData(ThermalProfile.Optimal, "Оптимальный", "Optimal")]
+    [InlineData(ThermalProfile.Optimal, "Адаптивный", "Adaptive")]
     [InlineData(ThermalProfile.Performance, "Производительность", "Performance")]
     [InlineData(ThermalProfile.Turbo, "Турбо", "Turbo")]
     public void ProfileNamesFollowNitroSenseInBothLanguages(ThermalProfile profile, string ru, string en)
     {
+        Assert.True(ProfileNames.TryParse(en.ToLowerInvariant(), out var byTitle) && byTitle == profile);
+        Assert.True(ProfileNames.TryParse(profile.ToString(), out var byKey) && byKey == profile);
+        Assert.False(ProfileNames.TryParse("128", out _));
         Assert.Equal(ru, ProfileNames.Title(profile, true));
         Assert.Equal(en, ProfileNames.Title(profile, false));
     }

@@ -14,7 +14,10 @@ public enum ThermalProfile : byte
     Turbo = 0x05,
     Eco = 0x06,
 
-    /// <summary>NitroCustom's own profile: firmware Balanced with the CPU boost turned off in Windows.</summary>
+    /// <summary>
+    /// NitroCustom's own profile, shown as "Adaptive": firmware Balanced, CPU boost only when the load needs it.
+    /// It was called Optimal in 0.1.0-beta.2; the name stays here because settings files contain it.
+    /// </summary>
     Optimal = 0x80,
 }
 
